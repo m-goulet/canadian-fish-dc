@@ -193,6 +193,11 @@ class Game:
         return requested_number, requested_suit
     
     def allow_team_declare(self):
+
+        doideclare = input("press # if you wish to declare a set")
+        if doideclare != "#":
+            return
+        
         current_team = self.current_player.team
         team_members = current_team.members
         PlayerA = team_members[0]
@@ -241,7 +246,7 @@ class Game:
         return
 
     def playturn(self):
-
+        print(f"{self.current_player.name}'s turn")
         self.allow_team_declare()
         if self.cardsets_declared == 9:
             self.game_active = False
@@ -278,8 +283,6 @@ class Game:
         pass
 
 
-
-
     def start(self):
         self.create_deck()
         
@@ -287,10 +290,6 @@ class Game:
 
         while self.game_active:
             self.playturn()
-# TODO: 
-# set declaration mechanics
-# no card left mechanics
-# winner decision mechanism
 
         pass
 
