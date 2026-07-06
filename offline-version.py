@@ -117,9 +117,11 @@ class Game:
 
         while not done:
             potential_targets = []
+            potentialtargetnames = []
             for player in self.players:
                 if player.team != self.current_player.team:
                     potential_targets.append(player)
+                    potentialtargetnames.append(player.name)
 
             doesopponenthavecard = 3
             for player in potential_targets:
@@ -129,7 +131,7 @@ class Game:
                 while self.cardsets_declared < 9:
                     self.allow_team_declare()
             
-            print(potential_targets)
+            print(potentialtargetnames)
             target_index = int(input("enter target index (0, 1 or 2):"))
             target = potential_targets[target_index]
             if target.hand:
@@ -204,7 +206,9 @@ class Game:
         PlayerB = team_members[1]
         PlayerC = team_members[2]
 
-        print(f"Team {current_team}, you may now declare a set if you wish. To declare, a player must format their declaration as follows for each card: ")
+        teammatenames = [PlayerA.name, PlayerB.name, PlayerC.name]
+
+        print(f"Team {teammatenames}, you may now declare a set if you wish. To declare, a player must format their declaration as follows for each card: ")
         print("[value]-[suit]")
         print("Where value is A,2,3,4,5,6,7,8,9,10,J,Q,K,joker or JOKER")
         print("And where suit h,d,s,c or None if joker")
@@ -284,12 +288,21 @@ class Game:
 
 
     def start(self):
+        print("rules:google them")
+        print("rule:dont read the logs pls i was too lazy to code it up so that you cant read game history")
         self.create_deck()
         
         self.distribute_cards()
 
         while self.game_active:
             self.playturn()
+            for player in self.players:
+                print(f"{player.name}'s cards:")
+                for card in player.hand:
+                    print(f"{card.value}-{card.suit}")
+                print(" ")
+
+            
 
         pass
 
