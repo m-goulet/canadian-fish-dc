@@ -167,7 +167,6 @@ class DiscordGame:
         if self.deck:
             raise ValueError("wtf: cards remaining in deck after cards distibuted to all players. Problem!!!")
 
-    #this function needs some love
     #usage: returns if continuing to declare or not
     async def allow_team_declare(self): #should allow currently playing team to declare as many sets as they wish
         #
@@ -239,6 +238,8 @@ class DiscordGame:
 
         for playa in self.players:
             playa.hand = [c for c in playa.hand if c.cardset is not cardset]
+
+        await self.send_hands()
         
         if self.cardsets_declared == 9:
             self.game_active = False
@@ -323,18 +324,26 @@ class DiscordGame:
         
     #ask player what card they are asking for, converts to requqested number, requested suit
     async def get_requested_card(self):
-        await self.channel.send("Enter value of card you want to request: A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K, JOKER, joker")
-        msg1 = await bot.wait_for('message', timeout=600.0, check=self.check)
-        requested_number = msg1.content.strip()       
-        
-        await self.channel.send("Enter (verbatim) the suit of card you want to request: h, d, s, c or None if joker")
-        msg2 = await bot.wait_for('message', timeout=600.0, check=self.check)
-        requested_suit = msg2.content.strip()
-        if requested_suit == "None":
+        valuevalidated = False
+        while not valuevalidated:
+            await self.channel.send("Enter value of card you want to request: A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K, JOKER, joker")
+            msg1 = await bot.wait_for('message', timeout=600.0, check=self.check)
+            requested_number = msg1.content.strip()
+            if requested_number in STANDARD_VALUES or requested_number == "JOKER" or requested_number == "joker":
+                valuevalidated = True
+
+        if requested_number == "JOKER" or requested_number == "joker":
             requested_suit = None
+        else:
+            suitvalidated = False
+            while not suitvalidated:
+                await self.channel.send("Enter (verbatim) the suit of card you want to request: h, d, s, c")
+                msg2 = await bot.wait_for('message', timeout=600.0, check=self.check)
+                requested_suit = msg2.content.strip()
+                if requested_suit in STANDARD_SUITS:
+                    suitvalidated = True 
         
         print(f"req:{requested_number}, {requested_suit}")
-
 
         #what cardset is the player requesting: match description to cardset object in the game
         requested_cardset = None
@@ -355,11 +364,11 @@ class DiscordGame:
                     walid = 0
        
         if not family:
-            await self.channel.send("woah nella that was an illegal question")
+            await self.channel.send("woah nella that was an illegal question") #didnt have any other cards from the family
             return None, None
         
         if not walid:
-            await self.channel.send("woah nella that was an illegal question")
+            await self.channel.send("woah nella that was an illegal question") #asking for card already in hand
             return None, None    
         #concludes legality checking
 
@@ -392,6 +401,10 @@ class DiscordGame:
                 self.current_player = lenextplayer
                 return
 
+            hand = self.current_player.hand
+            if all(c in hand for card in hand for c in card.cardset.elements):
+                await self.channel.send("You only hold complete sets, so you need to declare.")
+                return
     
             # who does current player want to steal from?
             print('current player is choosing steal target')
@@ -420,8 +433,10 @@ class DiscordGame:
                 if (quard.value == card_value) and (quard.suit == card_suit): 
                     target.hand.remove(quard)
                     self.current_player.hand.append(quard)
+                    await self.channel.send("card successfully stolen")
                     return #do not change current player
                 
+            await self.channel.send("target did not have this card")                
             self.current_player = target
             return
     
@@ -452,20 +467,29 @@ class DiscordGame:
         print("game ended")
         return
 
+active_channels = set()
+
 @bot.command(name="startgame")
 async def test(ctx, *players: discord.Member):
-    await ctx.send("hellooooo time to play FISH")
-    all_players = list(players) + [ctx.author]
+    if ctx.channel.id in active_channels:
+        await ctx.send("a game is already running in this channel")
+        return
 
-    if len(all_players)==6:
+    all_players = list(players) + [ctx.author]
+    if not (len(all_players) == len(set(all_players)) == 6):
+        await ctx.send("need exactly 6 different players, try again")
+        return
+
+    active_channels.add(ctx.channel.id)
+    try:
+        await ctx.send("hellooooo time to play FISH")
         playeers = [DiscordPlayer(member) for member in all_players]
         teams = [Team(playeers[:3]), Team(playeers[3:])]
-
+        await ctx.channel.send(f"teams:{teams}")
         newgame = DiscordGame(ctx.channel, playeers, teams)
         await newgame.start()
+    finally:
+        active_channels.discard(ctx.channel.id)
 
-    else:
-        await ctx.channel.send("need exactly 6 players try again")
-        return
 
 bot.run(TOKEN)
