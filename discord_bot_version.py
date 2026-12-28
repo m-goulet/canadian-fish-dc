@@ -4,6 +4,7 @@ import discord
 import random
 from discord.ext import commands
 from dotenv import load_dotenv
+from typing import Literal
 
 NUM_PLAYERS = 6
 STANDARD_DECK = ["A-h", "2-h", "3-h", "4-h", "5-h", "6-h", "7-h", "8-h", "9-h", "10-h", "J-h", "Q-h", "K-h",
@@ -32,8 +33,6 @@ class Cardset:
 
     def __repr__(self):
         return f"Cardset-{self.tone}-{self.suit}"
-
-        
 
 class DiscordPlayer:
     def __init__(self, user: discord.Member):
@@ -78,7 +77,6 @@ intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix='!', intents=intents)
 
-
 @bot.event
 async def on_ready():
     print(f'{bot.user} has connected to Discord!')
@@ -90,22 +88,24 @@ class DiscordGame:
 
         self.deck: list[Card] = [] # should have 54 elements by the end of the create_deck()
         self.decksets: list[Cardset] = [] #should have 9 elements by the end of the create_deck()
-        
+        self.declaredsets: list[Cardset] = []
+
         self.players = players
         self.teams = teams
         self.game_active = True
 
         self.cardsets_declared = 0
-        
-        self.waiting_for_response = False
-        self.pending_action = None
-        
+                
         self.card_lookup = {}  # (value, suit) -> Card
-
+    
+    async def send_hands(self):
+        for player in self.players:
+            await player.user.send(embed=player.get_hand_embed())
+            print(f"{player.name}:{player.hand}")
+    
     # Only accept messages from current player in game
     def check(self, message):
             return message.author == self.current_player.user and message.channel == self.channel
-
     
     def create_deck(self): #creates deck (duh). Deck composed of card objects organized in cardset objects.
         SpecialSuitCardsetObj = Cardset("special", None)
@@ -151,7 +151,7 @@ class DiscordGame:
                 
                 self.deck.append(new_card)
 
-        return "Skibidi toilet"
+        return
 
     def distribute_cards(self): #deck must exist gang
      
@@ -163,90 +163,108 @@ class DiscordGame:
         for i in range(NUM_PLAYERS):
             for j in range(card_num_per_player):
                 self.players[i].hand.append(self.deck.pop())
+            
         if self.deck:
-            raise ValueError("wtf")
-            #need to have it stop here
+            raise ValueError("wtf: cards remaining in deck after cards distibuted to all players. Problem!!!")
 
-    async def allow_team_declare(self):
-        await self.channel.send("press # if you wish to declare a set")
+    #this function needs some love
+    #usage: returns if continuing to declare or not
+    async def allow_team_declare(self): #should allow currently playing team to declare as many sets as they wish
+        #
+        #Next update: change the following line to allow other team members to declare instead of currentp player
+        #
+        await self.channel.send("press # if you wish to declare a set, anything else if you do not wish to declare a set; note if other teammates want to declare: for simplicity of the code the currently active player is the only one who can declare, so send all declarations to that player following normal fish rules (one team member declares all cards at once without info from other teammates)")
         msg = await bot.wait_for('message', timeout=600.0, check=self.check)
-        doideclare = msg.content.strip()       
+        doideclare = msg.content.strip()
         if doideclare != "#":
-            return
+            return False
         
+        self.cardsets_declared = self.cardsets_declared + 1
         current_team = self.current_player.team
         team_members = current_team.members
         teammatenames = ", ".join(m.name for m in team_members)
 
-        await self.channel.send(
-            f"Team ({teammatenames}), you may now declare a set.\n"
-            "Enter each card as `[value]-[suit]`.\n"
-            "Value: A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K, joker or JOKER.\n"
-            "Suit: h, d, s, c, or None for jokers. (Must type None verbatim)"
-        )
+        cardsetvalidated = False
+        while not cardsetvalidated:
+            await self.channel.send(
+                f"Team ({teammatenames}), you may now declare a set.\n"
+                "First enter the cardset name: low, high or special"
+                )
+            unvalidated = True
+            while unvalidated:
+                mesage = await bot.wait_for('message', timeout=600.0, check=self.check)
+                cardsetname = mesage.content.strip().lower()
+                if cardsetname in STANDARD_TONES:
+                    unvalidated = False
 
-        incrementatorinator = 0
-        declaration_validity = []
-        declaredset = None
+            if cardsetname != "special":    
+                await self.channel.send(
+                    f"Next enter the cardset suit: h,d,s,c (all must be entered verbatim!!!)"
+                )
 
-        for jinny in range(9): #9 accomodates for switching team members with the hashtag
-            await self.channel.send(f"Enter {team_members[incrementatorinator].name}'s card (# if none left): ")
-            msg = await bot.wait_for('message', timeout=600.0, check=self.check)
-            leinput = msg.content.strip()
-            
-            #need handrails here in case input is invalid
+                unvalidatedd = True
+                while unvalidatedd:
+                    mesage = await bot.wait_for('message', timeout=600.0, check=self.check)
+                    cardsetsuit = mesage.content.strip().lower()
+                    if cardsetsuit in STANDARD_SUITS:
+                        unvalidatedd = False
+            else:
+                cardsetsuit = None
 
-            if (leinput == "#"):
-                incrementatorinator = incrementatorinator + 1
-                continue
-            value, suit = leinput.split("-")
+            for cardset in self.decksets:
+                if cardset.suit == cardsetsuit and cardset.tone == cardsetname:
+                    break
+            if cardset not in self.declaredsets:
+                self.declaredsets.append(cardset)
+                cardsetvalidated = True
+            else:
+                await self.channel.send("this set was already declared try another")
 
-            if suit == "None":
-                suit = None
-
-            #THIS ONLY CHECKS IF THE CARD IS ACTUALLY IN PLAYER's HAND!!!
-            
-            for card in team_members[incrementatorinator].hand:
-                if value == card.value and suit == card.suit:
-                    if len(declaration_validity) == 0:
-                        declaredset = card.cardset
-                        declaration_validity.append(1)
-                    else:
-                        if card.cardset == declaredset:
-                            declaration_validity.append(1)
-                        else:
-                            declaration_validity.append(0)
+        currentlydeclaredcards = cardset.elements
         
-        ## if team declared right add a point to them otherwise give a point to the other team
-        winner = current_team if declaration_validity == [1,1,1,1,1,1] else next(t for t in self.teams if t is not current_team)
+        declaration_success = True
+        for kard in currentlydeclaredcards:
+            await self.channel.send(f"In whose hand is {kard}?")
+            selectedplayer = await self.choose_player("team", False)
+            validated = False
+            for ccard in selectedplayer.hand:
+                if ccard.suit == kard.suit and ccard.value == kard.value:
+                    validated = True
+                    break
+            if validated == False:
+                declaration_success = False
+                break
+        winner = current_team if declaration_success else next(t for t in self.teams if t is not current_team)
         winner.score += 1
-        ###
 
-                
-        for player in self.players:
-            player.hand = [c for c in player.hand if c.cardset is not declaredset]
+        for playa in self.players:
+            playa.hand = [c for c in playa.hand if c.cardset is not cardset]
+        
+        if self.cardsets_declared == 9:
+            self.game_active = False
+            return False
 
-
-        self.cardsets_declared = self.cardsets_declared + 1         
-
-        return
-
+        return True
     
     #make current player decide which opponent to steal from 
-    async def get_request_target(self, opponality):
+    async def choose_player(self, opponality: Literal["opps", "team"], handreq):
 
         # Only offer opponents who actually have cards to steal
-        if opponality == "opps":
-            potential_targets = [p for p in self.players if p.team != self.current_player.team and p.hand]
-        elif opponality == "team":
-            potential_targets = [p for p in self.players if p.team == self.current_player.team and p.hand]
+        if handreq:
+            if opponality == "opps":
+                potential_targets = [p for p in self.players if p.team != self.current_player.team and p.hand]
+            elif opponality == "team":
+                potential_targets = [p for p in self.players if p.team == self.current_player.team and p.hand]
+            
+            if not potential_targets:
+                await self.channel.send("No one has cards!")
+                return "NO_PLAYERS_FOUND"
         else:
-            print("opponality makes no sense")
+            if opponality == "opps":
+                pass
+            elif opponality == "team":
+                potential_targets = [p for p in self.players if p.team == self.current_player.team]
         
-        if not potential_targets:
-            await self.channel.send("No one has cards! Time for team declares.")
-            return "ENDGAME"
-
         # embed contains numbered targets for the active player
         embed = discord.Embed(title="Choose a target", description=f"{self.current_player.name}", color=0xff9900)
         for i, target in enumerate(potential_targets):
@@ -280,7 +298,7 @@ class DiscordGame:
             print(f"target chosen is {target}")
             return target
 
-    def search_cardset(self, requested_number, requested_suit): #converts from cardset description to actual cardset object
+    def search_cardset(self, requested_number, requested_suit): #card number (STRING)+ card suit (STRING) -> cardset object
 
         temporary_tone = "john"
         temporary_suit = "alice"
@@ -349,22 +367,25 @@ class DiscordGame:
         return requested_number, requested_suit
 
 
-    async def playturn(self):
+    async def playturn(self): #PLAY CURRENT TURN, ASSIGN NEXT TURN.
+            
             #checks: are all cardsets declared if so end the game. 
             #checks if current player has cards if not pass to another player
             #otherwise: get a target player and target card
             #if they have the card cool still my turn
             #otherwise pass turn to targetted player  
             print(f"{self.current_player.name}'s turn")
-            print(f"{self.players.index(self.current_player)}")
-            await self.allow_team_declare()
+            await self.channel.send(f"{self.current_player.name}'s turn")
+            declaring = True
+            while declaring:
+                declaring = await self.allow_team_declare()
+            if not self.game_active:
+                return
 
+            #this only triggers in really niche scenarios jeez
             if not self.current_player.hand:
-                if self.cardsets_declared == 9:
-                    self.game_active = False
-                    return
-                lenextplayer = await self.get_request_target("team")
-                if lenextplayer == "ENDGAME":
+                lenextplayer = await self.choose_player("team", True)
+                if lenextplayer == "NO_PLAYERS_FOUND":
                     opps_with_cards = [p for p in self.players if p.team != self.current_player.team and p.hand]
                     self.current_player = random.choice(opps_with_cards)
                     return
@@ -376,14 +397,12 @@ class DiscordGame:
             print('current player is choosing steal target')
             target = None
             while not target:
-                target = await self.get_request_target("opps")
-                if target == "ENDGAME":
+                target = await self.choose_player("opps", True)
+                if target == "NO_PLAYERS_FOUND":
                     while self.cardsets_declared < 9:
                         await self.allow_team_declare()
                     self.game_active = False
                     return
-                    
-            
             
             # what card does current player want?
             cardino = None
@@ -411,58 +430,42 @@ class DiscordGame:
 
         self.create_deck()
         self.distribute_cards()
-        
-        print("cards distributed:")
-        
-        for player in self.players:
-            print(f"{player.name}:{player.hand}")
+        await self.send_hands()
 
-        while self.game_active:
-            
+        print("cards distributed")
+
+        while self.game_active:         
             try:
                 await self.playturn()    
             except asyncio.TimeoutError:
                 self.game_active = False
                 break
-
-
-            for player in self.players:
-                print(f"{player.name}'s cards: {player.hand}")
-
-            embed = self.current_player.get_hand_embed()
-            await self.current_player.user.send(embed=embed)
+            await self.send_hands()
 
         t0, t1 = self.teams
         await self.channel.send(
             f"Game over!\n"
-            f"Team 1 ({', '.join(m.name for m in t0.members)}): {t0.score}\n"
-            f"Team 2 ({', '.join(m.name for m in t1.members)}): {t1.score}"
+            f"Team 1 ({', '.join(m.name for m in t0.members)}): {t0.score} points\n"
+            f"Team 2 ({', '.join(m.name for m in t1.members)}): {t1.score} points"
         )
 
         print("game ended")
-        pass
-        """
-    def print_state(self):
-        print("=" * 30)
-        print("GAME STATE")
-        print(f"Current player: {self.current_player.name}")
-        print(f"Cardsets declared: {self.cardsets_declared}")
-        for team in self.teams:
-            print(f"{team} score: {team.score}")
-        for player in self.players:
-            print(f"{player.name} ({len(player.hand)} cards): {player.hand}")
-        print("=" * 30)
-"""
+        return
 
 @bot.command(name="startgame")
 async def test(ctx, *players: discord.Member):
-    await ctx.send("hellooooo")
+    await ctx.send("hellooooo time to play FISH")
     all_players = list(players) + [ctx.author]
 
-    playeers = [DiscordPlayer(member) for member in all_players]
-    teams = [Team(playeers[:3]), Team(playeers[3:])]
+    if len(all_players)==6:
+        playeers = [DiscordPlayer(member) for member in all_players]
+        teams = [Team(playeers[:3]), Team(playeers[3:])]
 
-    newgame = DiscordGame(ctx.channel, playeers, teams)
-    await newgame.start()
+        newgame = DiscordGame(ctx.channel, playeers, teams)
+        await newgame.start()
+
+    else:
+        await ctx.channel.send("need exactly 6 players try again")
+        return
 
 bot.run(TOKEN)
